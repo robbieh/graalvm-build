@@ -1,0 +1,61 @@
+# Example: how a project calls the reusable workflow.
+# Copy this into your project at .github/workflows/release.yml and adjust.
+#
+# This assumes the uberjar is pre-built and committed to the repo,
+# so CI only runs native-image (no build tools like lein/maven/gradle needed).
+
+name: Build Native Binaries
+
+on:
+  push:
+    tags:
+      - 'v*'
+  # Uncomment to also build on pushes to main:
+  # push:
+  #   branches: [main]
+
+jobs:
+  # --- Build all platforms via the reusable workflow ---
+  native-image:
+    uses: <your-gh-user>/graalvm-build/.github/workflows/native-image.yml@main
+    with:
+      # Pre-built uberjar (Clojure/lein project):
+      build-command: >-
+        native-image --initialize-at-build-time
+        -H:+UnlockExperimentalVMOptions
+        -H:ReflectionConfigurationFiles=graalvm-reflect-config.json
+        -jar ./target/uberjar/my-app-standalone.jar
+        -H:Name=./target/my-app
+        --no-fallback -march=compatibility
+      artifact-path: 'target/my-app*'
+      artifact-name-prefix: 'my-app'
+
+      # Maven example (builds uberjar + native-image in one step):
+      # build-command: 'mvn -Pnative package -DskipTests'
+      # artifact-path: 'target/my-app*'
+      # artifact-name-prefix: 'my-app'
+
+      # Standalone JAR example:
+      # build-command: 'native-image -jar app.jar app'
+      # artifact-path: 'app*'
+      # artifact-name-prefix: 'app'
+
+  # --- Optional: create a GitHub release with all binaries ---
+  release:
+    needs: native-image
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: write
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: false
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/**/*
+          generate_release_notes: true

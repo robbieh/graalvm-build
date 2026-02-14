@@ -1,0 +1,86 @@
+# Reusable GraalVM Native Image Multi-Platform Build
+#
+# Call from another repo's workflow:
+#
+#   jobs:
+#     build:
+#       uses: <your-gh-user>/graalvm-build/.github/workflows/native-image.yml@main
+#       with:
+#         build-command: 'mvn -Pnative package -DskipTests'
+#         artifact-path: 'target/my-app'
+#         artifact-name-prefix: 'my-app'
+#
+# For a standalone JAR:
+#
+#   jobs:
+#     build:
+#       uses: <your-gh-user>/graalvm-build/.github/workflows/native-image.yml@main
+#       with:
+#         build-command: 'native-image -jar app.jar app'
+#         artifact-path: 'app'
+#         artifact-name-prefix: 'app'
+
+name: GraalVM Native Image Build
+
+on:
+  workflow_call:
+    inputs:
+      java-version:
+        description: 'GraalVM Java version'
+        type: string
+        default: '21'
+      build-command:
+        description: 'Command to build the native image'
+        type: string
+        required: true
+      artifact-path:
+        description: 'Path to the built binary (glob supported, e.g. target/myapp*)'
+        type: string
+        required: true
+      artifact-name-prefix:
+        description: 'Prefix for uploaded artifact names'
+        type: string
+        default: 'native-image'
+      targets:
+        description: 'JSON array of targets to build (default: all four)'
+        type: string
+        default: '["linux-amd64","linux-aarch64","macos-aarch64","windows-amd64"]'
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux-amd64
+          - os: ubuntu-24.04-arm
+            target: linux-aarch64
+          - os: macos-latest
+            target: macos-aarch64
+          - os: windows-latest
+            target: windows-amd64
+    # Skip targets not in the requested list
+    if: contains(fromJSON(inputs.targets || '["linux-amd64","linux-aarch64","macos-aarch64","windows-amd64"]'), matrix.target)
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up GraalVM
+        uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: ${{ inputs.java-version }}
+          distribution: 'graalvm-community'
+
+      - name: Build native image
+        run: ${{ inputs.build-command }}
+        shell: bash
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact-name-prefix }}-${{ matrix.target }}
+          path: ${{ inputs.artifact-path }}
+          if-no-files-found: error
